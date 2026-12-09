@@ -6,6 +6,8 @@ import {LB,PAGAMENTOS,brl} from './lib';
 import {Btn,Card,Col,Tabs} from './OrderCard';
 import MenuView from './MenuView';
 import PixPay from './PixPay';
+import OrderForm from './OrderForm';
+import {createOrder} from './orders';
 import {KEY_TYPES,displayKey,inferType,maskKey,validateKey} from './pix';
 
 function Relatorio({orders}){
@@ -33,6 +35,29 @@ function Config(){
     <div className="card"><h2>Regras</h2><label>Máximo de complementos grátis{' '}
       <input type="number" className="pi" min="1" max="10" defaultValue={cfg.maxTops}
         onBlur={e=>setDoc(doc(db,'config','main'),{maxTops:Math.max(1,parseInt(e.target.value)||4)},{merge:true})}/></label></div>{toast}</div>;
+}
+
+function WhatsConfig(){
+  const cfg=useConfig(),[toast,show]=useToast(),[v,setV]=useState('');
+  useEffect(()=>{setV(cfg.whatsapp?maskKey('telefone',String(cfg.whatsapp).replace(/^55/,'')):'')},[cfg.whatsapp]);
+  const r=validateKey('telefone',v),num=r.ok?r.key.slice(1):'';
+  const save=async()=>{
+    if(!r.ok)return show(r.msg||'Informe o número do WhatsApp');
+    await setDoc(doc(db,'config','main'),{whatsapp:num},{merge:true});show('WhatsApp salvo!');
+  };
+  const remove=async()=>{await setDoc(doc(db,'config','main'),{whatsapp:''},{merge:true});setV('');show('WhatsApp removido')};
+  return <div className="card"><h2>📲 WhatsApp do financeiro</h2>
+    <p className="mu">Número que recebe os comprovantes. O cliente toca em "Enviar comprovante" e a conversa abre direto com este número.</p>
+    <div style={{display:'flex',gap:6,alignItems:'center',marginBottom:6}}>
+      <span className="opt on" style={{cursor:'default'}}>+55</span>
+      <input type="text" placeholder="(21) 99999-9999" value={v} inputMode="numeric" onChange={e=>setV(maskKey('telefone',e.target.value))}/></div>
+    {v&&(r.ok?<p className="mu" style={{marginTop:0,color:'var(--ok)'}}>✔ Número válido: +{num}</p>:<p className="mu" style={{marginTop:0,color:'var(--pr)'}}>{r.msg}</p>)}
+    <div className="acts">
+      <button className="btn" onClick={save}>Salvar WhatsApp</button>
+      {r.ok&&<a className="btn g" style={{textDecoration:'none'}} target="_blank" rel="noreferrer" href={`https://wa.me/${num}?text=${encodeURIComponent('Teste do Açaí verso')}`}>Testar no WhatsApp</a>}
+      {cfg.whatsapp&&<button className="btn sm g" onClick={remove}>Remover</button>}</div>
+    {cfg.whatsapp&&<p className="mu">Configurado: +{cfg.whatsapp}. Os clientes veem o botão de comprovante quando pagam por Pix.</p>}
+    {toast}</div>;
 }
 
 function PixConfig(){
@@ -67,6 +92,7 @@ function PixConfig(){
       <label style={{display:'block',marginBottom:10}}><input type="checkbox" checked={f.active} onChange={e=>set({active:e.target.checked})}/> Mostrar QR Code Pix para o cliente</label>
       <button className="btn" onClick={save}>Salvar Pix</button></div>
     {ready?<PixPay pix={{key:v.key,name:f.name,city:f.city}} total={1} preview/>:<div className="card"><h2>Prévia</h2><p className="mu">Preencha uma chave válida, o nome e a cidade para ver o QR Code de teste (R$ 1,00).</p></div>}
+    <WhatsConfig/>
     {toast}</div>;
 }
 
@@ -118,14 +144,40 @@ function Historico({orders}){
     {toast}</div>;
 }
 
+function NovoPedido(){
+  const [toast,show]=useToast();
+  const make=received=>async d=>{
+    const {num}=await createOrder(d,{status:received?'fila':'pagamento',paid:received,origem:'caixa'});
+    show(received?`Pedido #${num} criado e enviado ao preparo`:`Pedido #${num} criado: aguardando pagamento`);
+  };
+  return <>
+    <p className="mu">Atenda o cliente que está na fila: monte o pedido e escolha se o pagamento já foi recebido. Se for pagar depois, o pedido fica em "Aguardando pagamento".</p>
+    <OrderForm resetAfter actions={[
+      {label:'💰 Criar e receber pagamento agora',run:make(true)},
+      {label:'Criar (pagar depois)',ghost:true,run:make(false)}]}/>
+    {toast}</>;
+}
+
 export default function Caixa(){
-  const orders=useOrders()||[],[tab,setTab]=useState('pedidos'),by=s=>orders.filter(o=>o.status===s);
+  const orders=useOrders()||[],cfg=useConfig(),[tab,setTab]=useState('pedidos'),[qrId,setQrId]=useState(null);
+  const by=s=>orders.filter(o=>o.status===s);
+  const pend=orders.filter(o=>o.status==='pagamento'||o.status==='aguardando'),aprov=by('aprovacao');
+  const pixOk=!!(cfg.pix?.active&&cfg.pix?.key);
   const Sel=({o})=><select defaultValue={o.pay} onChange={e=>updateDoc(doc(db,'orders',o.id),{pay:e.target.value})}>{PAGAMENTOS.map(p=><option key={p}>{p}</option>)}</select>;
-  return <><Tabs tab={tab} setTab={setTab} tabs={[['pedidos','Pedidos'],['menu','Cardápio'],['rel','Relatório'],['hist','Histórico'],['pix','Pix'],['cfg','Configurações']]}/>
-    {tab==='pedidos'&&<><div className="grid">
-      <Col title="1. Para aceitar" list={by('aguardando')} render={o=><Card key={o.id} o={o}><Btn o={o} to="pagamento">Aceitar</Btn><Btn o={o} to="cancelado" ghost>Cancelar</Btn></Card>}/>
-      <Col title="2. Aguardando pagamento" list={by('pagamento')} render={o=><Card key={o.id} o={o}><Sel o={o}/><Btn o={o} to="fila">💰 Confirmar pagamento</Btn><Btn o={o} to="cancelado" ghost>Cancelar</Btn></Card>}/></div>
+  return <><Tabs tab={tab} setTab={setTab} tabs={[
+      ['novo','➕ Novo pedido (balcão)'],['pedidos',`Aguardando pagamento (${pend.length})`],['aprov',`Aguardando aprovação (${aprov.length})`],
+      ['menu','Cardápio'],['rel','Relatório'],['hist','Histórico'],['pix','Pix e WhatsApp'],['cfg','Configurações']]}/>
+    {tab==='novo'&&<NovoPedido/>}
+    {tab==='pedidos'&&<><p className="mu">Pedidos feitos pelo cliente no portal (ou criados aqui no balcão para pagar depois). Confirme quando o pagamento for recebido no Caixa.</p>
+      <div className="grid"><Col title="Aguardando pagamento" list={pend} render={o=><div key={o.id}>
+        <Card o={o}><Sel o={o}/>
+          {pixOk&&<button className="btn sm g" onClick={()=>setQrId(qrId===o.id?null:o.id)}>{qrId===o.id?'Ocultar QR Pix':'💠 Mostrar QR Pix'}</button>}
+          <Btn o={o} to="fila">💰 Confirmar pagamento</Btn><Btn o={o} to="cancelado" ghost>Cancelar</Btn></Card>
+        {qrId===o.id&&pixOk&&<PixPay caixa pix={cfg.pix} total={o.total}/>}</div>}/></div>
       <p className="mu">Já liberados para o preparo: {by('fila').length} na fila • {by('preparo').length} preparando • {by('finalizado').length} prontos • {by('entregue').length} entregues.</p></>}
+    {tab==='aprov'&&<><p className="mu">Pedidos em que o cliente avisou que pagou por Pix. Confira o comprovante recebido no WhatsApp (ou o valor no app do banco) e aprove para liberar o preparo.</p>
+      <div className="grid"><Col title="Aguardando aprovação" list={aprov} render={o=><Card key={o.id} o={o}>
+        <Btn o={o} to="fila">✅ Aprovar e liberar</Btn><Btn o={o} to="pagamento" ghost>↩️ Não confere</Btn><Btn o={o} to="cancelado" ghost>Cancelar</Btn></Card>}/></div></>}
     {tab==='menu'&&<MenuView edit/>}
     {tab==='rel'&&<Relatorio orders={orders}/>}
     {tab==='hist'&&<Historico orders={orders}/>}

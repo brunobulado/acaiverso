@@ -10,5 +10,5 @@ export const useConfig=()=>{const[c,setC]=useState({});
   useEffect(()=>onSnapshot(doc(db,'config','main'),s=>setC(s.data()||{})),[]);
   return{logo:'/logo.jpg',maxTops:4,...c}};
 export function useToast(){const[m,setM]=useState('');
-  const show=t=>{setM(t);setTimeout(()=>setM(''),2400)};
+  const show=t=>{setM(t);setTimeout(()=>setM(''),4500)};
   return[<div className="toast" style={{opacity:m?1:0}}>{m}</div>,show]}

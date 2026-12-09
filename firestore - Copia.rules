@@ -1,0 +1,98 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Troque aqui se mudar os e-mails em src/lib.js.
+    function caixa() {
+      return request.auth != null
+        && request.auth.token.email == 'caixa@acaiverso.app';
+    }
+
+    function preparo() {
+      return request.auth != null
+        && request.auth.token.email == 'preparo@acaiverso.app';
+    }
+
+    function equipe() {
+      return caixa() || preparo();
+    }
+
+    match /menu/{id} {
+      allow read: if true;
+      allow create, delete: if caixa();
+      // O Preparo só pode ativar/inativar (esgotou), não mexe em nome nem preço.
+      allow update: if caixa()
+        || (preparo()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']));
+    }
+
+    match /config/{id} {
+      allow read: if true;
+      allow write: if caixa();
+    }
+
+    match /counters/orders {
+      // A transação de numeração só pode ser usada por usuários autenticados.
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.n == 1;
+      allow update: if request.auth != null
+        && (caixa() || request.resource.data.n == resource.data.n + 1);
+      allow delete: if caixa();
+    }
+
+    match /orders/{id} {
+      // Pedidos novos: cliente dono ou equipe. Pedidos antigos sem ownerUid
+      // continuam acessíveis pelo ID para não interromper acompanhamentos em andamento.
+      allow get: if !('ownerUid' in resource.data)
+        || (request.auth != null
+          && (resource.data.ownerUid == request.auth.uid || equipe()));
+
+      // Somente a equipe pode listar a coleção inteira.
+      allow list: if equipe();
+
+      // Cliente cria pedido próprio com UID anônimo. Caixa cria pedidos de balcão
+      // tanto pagos imediatamente quanto aguardando pagamento.
+      allow create: if request.resource.data.name is string
+        && request.resource.data.name.size() <= 60
+        && (
+          (
+            request.auth != null
+            && request.resource.data.origem == 'cliente'
+            && request.resource.data.ownerUid == request.auth.uid
+            && request.resource.data.status == 'pagamento'
+            && request.resource.data.paid == false
+          )
+          ||
+          (
+            caixa()
+            && request.resource.data.origem == 'caixa'
+            && (
+              (request.resource.data.status == 'fila' && request.resource.data.paid == true)
+              || (request.resource.data.status == 'pagamento' && request.resource.data.paid == false)
+            )
+          )
+        );
+
+      allow update:
+        // Caixa: administra pedidos ainda não pagos e confirma somente ao liberar para fila.
+        if (caixa()
+          && resource.data.status in ['aguardando','pagamento','aprovacao']
+          && resource.data.paid == false
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','pay','paid','paidAt'])
+          && request.resource.data.status in ['aguardando','pagamento','aprovacao','fila','cancelado']
+          && (request.resource.data.status != 'fila' || request.resource.data.paid == true))
+        // Preparo: só altera o status de pedidos pagos.
+        || (preparo()
+          && resource.data.paid == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['preparo','finalizado','entregue'])
+        // Cliente: somente o dono do pedido pode avisar que pagou. Nunca marca como pago.
+        || (request.auth != null
+          && resource.data.ownerUid == request.auth.uid
+          && resource.data.status == 'pagamento'
+          && request.resource.data.status == 'aprovacao'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']));
+
+      allow delete: if caixa();
+    }
+  }
+}

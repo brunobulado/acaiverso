@@ -1,0 +1,29 @@
+ATUALIZAÇÃO DE SEGURANÇA — ACAIVERSO
+
+Arquivos incluídos:
+- src/firebase.js
+- src/Cliente.jsx
+- src/orders.js
+- firestore.rules
+
+INSTALAÇÃO
+1. Faça uma cópia de segurança da pasta do projeto.
+2. Extraia este ZIP na raiz de C:\acaiverso-github, permitindo substituir os arquivos.
+3. Não substitua .env, .env.example, package.json, package-lock.json, netlify.toml ou qualquer outro arquivo.
+4. No PowerShell, execute:
+   npm run build
+
+IMPORTANTE SOBRE O FIRESTORE
+As regras em firestore.rules precisam ser publicadas no Firebase Console (Firestore Database > Rules) ou pelo Firebase CLI. O GitHub/Netlify não publica automaticamente esse arquivo no Firebase.
+Antes de publicar as regras, confirme que o provedor Anonymous está habilitado no projeto Firebase usado pelo ACAIVERSO.
+
+COMPATIBILIDADE
+- A autenticação de e-mail/senha do Caixa e do Preparo permanece na instância Firebase principal.
+- A autenticação anônima dos clientes usa uma segunda instância nomeada para não substituir o login da equipe.
+- A sessão anônima do cliente persiste neste navegador para que ele consiga retomar o acompanhamento após fechar e reabrir a página. Em computador compartilhado, não deixe clientes diferentes usarem a mesma sessão sem um procedimento de limpeza.
+- Pedidos antigos sem ownerUid continuam podendo ser consultados pelo ID durante a migração.
+- Pedidos novos do portal passam a guardar ownerUid.
+- Pedidos de balcão criados pelo Caixa não recebem ownerUid.
+
+PUBLICAÇÃO
+Não faça git push até o build passar e as regras serem publicadas/testadas no Firebase.

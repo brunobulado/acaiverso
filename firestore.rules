@@ -1,40 +1,188 @@
+
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Troque aqui se mudar os e-mails em src/lib.js
-    function caixa()   { return request.auth != null && request.auth.token.email == 'caixa@acaiverso.app'; }
-    function preparo() { return request.auth != null && request.auth.token.email == 'preparo@acaiverso.app'; }
 
+    function autenticado() {
+      return request.auth != null;
+    }
+
+    function clienteAnonimo() {
+      return autenticado()
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
+    function caixa() {
+      return autenticado()
+        && request.auth.token.email == 'caixa@acaiverso.app';
+    }
+
+    function preparo() {
+      return autenticado()
+        && request.auth.token.email == 'preparo@acaiverso.app';
+    }
+
+    function equipe() {
+      return caixa() || preparo();
+    }
+
+    // CARDÁPIO
     match /menu/{id} {
       allow read: if true;
+
       allow create, delete: if caixa();
-      // O Preparo só pode ativar/inativar (esgotou), não mexe em nome nem preço.
-      allow update: if caixa() || (preparo() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']));
+
+      allow update: if caixa()
+        || (
+          preparo()
+          && request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly(['active'])
+        );
     }
-    match /config/{id} { allow read: if true; allow write: if caixa(); }
-    match /counters/orders {
+
+    // CONFIGURAÇÕES
+    match /config/{id} {
       allow read: if true;
-      allow create: if request.resource.data.n == 1;
-      allow update: if request.resource.data.n == resource.data.n + 1;
+      allow write: if caixa();
     }
+
+    // CONTADOR DE PEDIDOS
+    match /counters/orders {
+      allow read: if autenticado();
+
+      allow create: if autenticado()
+        && request.resource.data.keys().hasOnly(['n'])
+        && request.resource.data.n is int
+        && request.resource.data.n == 1;
+
+      allow update: if autenticado()
+        && request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly(['n'])
+        && request.resource.data.n is int
+        && request.resource.data.n == resource.data.n + 1;
+
+      allow delete: if caixa();
+    }
+
+    // PEDIDOS
     match /orders/{id} {
-      allow get: if true;                    // o cliente acompanha o próprio pedido pelo id
-      allow list: if caixa() || preparo();
-      allow create: if request.resource.data.status == 'aguardando'
-                    && request.resource.data.paid == false
-                    && request.resource.data.name is string
-                    && request.resource.data.name.size() <= 60;
-      // Caixa: aceita, confirma pagamento ou cancela (só pedidos ainda não pagos).
-      allow update: if (caixa()
-                    && resource.data.status in ['aguardando','pagamento']
-                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','pay','paid','paidAt'])
-                    && request.resource.data.status in ['aguardando','pagamento','fila','cancelado']
-                    && (request.resource.data.status != 'fila' || request.resource.data.paid == true))
-                 // Preparo: só mexe em pedidos JÁ PAGOS e só no status.
-                 || (preparo()
-                    && resource.data.paid == true
-                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-                    && request.resource.data.status in ['preparo','finalizado','entregue']);
+
+      // Pedidos antigos sem ownerUid permanecem acessíveis pelo ID.
+      // Pedidos novos exigem o proprietário ou um funcionário.
+      allow get: if !('ownerUid' in resource.data)
+        || (
+          autenticado()
+          && (
+            resource.data.ownerUid == request.auth.uid
+            || equipe()
+          )
+        );
+
+      // Somente Caixa e Preparo podem listar pedidos.
+      allow list: if equipe();
+
+      // CRIAÇÃO
+      allow create: if
+        request.resource.data.name is string
+        && request.resource.data.name.size() <= 60
+        && (
+          // Pedido feito pelo cliente.
+          (
+            clienteAnonimo()
+            && request.resource.data.origem == 'cliente'
+            && request.resource.data.ownerUid == request.auth.uid
+            && request.resource.data.status == 'pagamento'
+            && request.resource.data.paid == false
+          )
+
+          ||
+
+          // Pedido feito diretamente no Caixa.
+          (
+            caixa()
+            && request.resource.data.origem == 'caixa'
+            && !('ownerUid' in request.resource.data)
+            && (
+              (
+                request.resource.data.status == 'fila'
+                && request.resource.data.paid == true
+              )
+              ||
+              (
+                request.resource.data.status == 'pagamento'
+                && request.resource.data.paid == false
+              )
+            )
+          )
+        );
+
+      // ATUALIZAÇÃO
+      allow update: if
+
+        // CAIXA: altera pagamento, aprova ou cancela.
+        (
+          caixa()
+          && resource.data.paid == false
+          && resource.data.status in [
+            'aguardando',
+            'pagamento',
+            'aprovacao'
+          ]
+          && request.resource.data.diff(resource.data)
+            .affectedKeys()
+            .hasOnly(['status', 'pay', 'paid', 'paidAt'])
+          && request.resource.data.status in [
+            'aguardando',
+            'pagamento',
+            'aprovacao',
+            'fila',
+            'cancelado'
+          ]
+          && (
+            (
+              request.resource.data.status == 'fila'
+              && request.resource.data.paid == true
+            )
+            ||
+            (
+              request.resource.data.status != 'fila'
+              && request.resource.data.paid == false
+            )
+          )
+        )
+
+        ||
+
+        // PREPARO: somente pedidos pagos.
+        (
+          preparo()
+          && resource.data.paid == true
+          && request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in [
+            'preparo',
+            'finalizado',
+            'entregue'
+          ]
+        )
+
+        ||
+
+        // CLIENTE: somente o dono pode avisar o pagamento.
+        (
+          clienteAnonimo()
+          && resource.data.ownerUid == request.auth.uid
+          && resource.data.origem == 'cliente'
+          && resource.data.paid == false
+          && resource.data.status == 'pagamento'
+          && request.resource.data.status == 'aprovacao'
+          && request.resource.data.paid == false
+          && request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly(['status'])
+        );
+
+      // EXCLUSÃO
       allow delete: if caixa();
     }
   }

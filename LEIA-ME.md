@@ -40,8 +40,24 @@ Gere o QR Code do endereço principal (ex.: `https://acaiverso.netlify.app/`) �
 - O Preparo só enxerga pedidos já pagos e só consegue mudar o status deles; o Caixa só mexe em pedidos ainda não pagos. Isso é garantido pelas regras do Firestore, não só pela tela.
 
 ## Pix (QR Code e Copia e Cola)
-1. Em `/caixa`, aba **Pix**: informe a chave Pix, o nome do recebedor e a cidade, e clique em **Salvar Pix**.
+1. Em `/caixa`, aba **Pix**: escolha o **tipo da chave** (telefone, CPF, CNPJ, e-mail ou aleatória), digite a chave (o formato é aplicado e validado automaticamente), informe o nome do recebedor e a cidade, e clique em **Salvar Pix**.
 2. A prévia mostra um QR de R$ 1,00. Escaneie com o app do seu banco só para conferir o nome do recebedor (não precisa pagar).
 3. Quando o Caixa aceita um pedido em Pix, o cliente vê na tela o QR Code com o valor exato e o Copia e Cola.
 4. O Pix cai direto na chave cadastrada. O sistema NÃO descobre sozinho que o cliente pagou: o Caixa confere no app do banco e clica em "Confirmar pagamento".
 5. Não precisa mudar as regras do Firestore: a configuração fica em `config/main`, que só o Caixa grava.
+
+## Apagar pedidos de teste
+Em `/caixa`, aba **Histórico**: marque os pedidos e clique em "Apagar selecionados", ou use o botão 🗑 de cada linha (pede confirmação). Para limpar tudo antes da feira, use "Zerar tudo": digite APAGAR e confirme. Isso também volta a numeração para #1.
+Para o "zerar numeração" funcionar, publique de novo o conteúdo de `firestore.rules` na aba Regras do Firestore.
+
+## QR Pix no Caixa e comprovante por WhatsApp
+- Em `/caixa`, aba **Pix e WhatsApp**, cadastre também o **WhatsApp do financeiro** (número que recebe os comprovantes).
+- Na aba **Pedidos**, coluna "Aguardando pagamento", o botão **Mostrar QR Pix** exibe o QR Code do pedido na tela do Caixa, para o cliente que paga no balcão.
+- Na tela do cliente, junto do QR Code, aparece **Enviar comprovante por WhatsApp**. A conversa abre com a mensagem pronta, e o cliente anexa o print do comprovante. O WhatsApp não permite anexar o arquivo automaticamente.
+
+## Fluxo de pedidos (versão com balcão e aprovação)
+- **Portal (cliente):** o pedido já nasce "Aguardando pagamento" e, se for Pix, mostra o QR Code na hora. O cliente toca em "Já paguei" (e pode enviar o comprovante por WhatsApp): o pedido vai para "Aguardando aprovação".
+- **Caixa, aba "➕ Novo pedido (balcão)":** o atendente monta o pedido de quem está na fila. "Criar e receber pagamento agora" manda direto ao preparo; "Criar (pagar depois)" deixa em "Aguardando pagamento".
+- **Caixa, aba "Aguardando pagamento":** pedidos do portal e do balcão ainda não pagos. Botões: forma de pagamento, Mostrar QR Pix, Confirmar pagamento, Cancelar.
+- **Caixa, aba "Aguardando aprovação":** pedidos que o cliente avisou ter pago por Pix. O Caixa confere o comprovante no WhatsApp e aprova (vai para o Preparo) ou devolve ("Não confere").
+- Depois de atualizar o código, publique de novo o `firestore.rules` no Firebase (as regras mudaram).
