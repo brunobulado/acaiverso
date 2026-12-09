@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {addDoc,collection,doc,onSnapshot,runTransaction,serverTimestamp} from 'firebase/firestore';
 import {db} from './firebase';
 import Header from './Header';
+import PixPay from './PixPay';
 import {useConfig,useMenu,useToast} from './hooks.jsx';
 import {EM,LB,MS,ST,PAGAMENTOS,brl,desc} from './lib';
 const KEY='acaiverso:pedido';
@@ -31,6 +32,7 @@ export default function Cliente(){
         {fin?<button className="btn" style={{background:'#fff',color:'var(--pr)'}} onClick={novo}>Fazer novo pedido</button>
           :<div className="steps">{ST.map((s,i)=><div key={s} className={i<=ST.indexOf(order.status)?'on':''}>{EM[s]}<br/>{LB[s]}</div>)}</div>}
       </div>
+      {order.status==='pagamento'&&order.pay==='Pix'&&cfg.pix?.active&&cfg.pix?.key&&<PixPay pix={cfg.pix} total={order.total}/>}
       <div className="card"><b>Seu pedido</b><p>{desc(order)}</p>
         <p><b>{brl(order.total)}</b> — pagamento previsto: {order.pay} <span className="mu">(feito no caixa)</span></p>
         <p className="mu">{order.status==='entregue'?'Voltando ao início para um novo pedido…':'Esta tela atualiza sozinha.'}</p></div>

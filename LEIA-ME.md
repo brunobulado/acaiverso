@@ -38,3 +38,10 @@ Gere o QR Code do endereço principal (ex.: `https://acaiverso.netlify.app/`) �
 
 - Se quiser outros e-mails para as contas, troque em dois lugares: `src/lib.js` (EMAILS) e `firestore.rules` (funções `caixa()` e `preparo()`).
 - O Preparo só enxerga pedidos já pagos e só consegue mudar o status deles; o Caixa só mexe em pedidos ainda não pagos. Isso é garantido pelas regras do Firestore, não só pela tela.
+
+## Pix (QR Code e Copia e Cola)
+1. Em `/caixa`, aba **Pix**: informe a chave Pix, o nome do recebedor e a cidade, e clique em **Salvar Pix**.
+2. A prévia mostra um QR de R$ 1,00. Escaneie com o app do seu banco só para conferir o nome do recebedor (não precisa pagar).
+3. Quando o Caixa aceita um pedido em Pix, o cliente vê na tela o QR Code com o valor exato e o Copia e Cola.
+4. O Pix cai direto na chave cadastrada. O sistema NÃO descobre sozinho que o cliente pagou: o Caixa confere no app do banco e clica em "Confirmar pagamento".
+5. Não precisa mudar as regras do Firestore: a configuração fica em `config/main`, que só o Caixa grava.
